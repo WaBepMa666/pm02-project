@@ -26,13 +26,28 @@ jobs:
           const due = (q.items || []).filter(e => Date.parse(e.when) <= Date.now() && !done(e.id))
             .sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
           if (!due.length) { console.log('nothing due'); process.exit(0); }
+          const marks = t => { const r = /<!-- diary-when: ([^>]+) -->/g, out = []; let m; while ((m = r.exec(t))) out.push({ ts: Date.parse(m[1]), end: m.index + m[0].length }); return out; };
           for (const e of due) {
             const f = (e.file || 'README.md').replace(/^\/+/, '');
             if (f.includes('..')) continue;
             fs.mkdirSync(path.dirname(f), { recursive: true });
             let t = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-            if (t && !t.endsWith('\n')) t += '\n';
-            fs.writeFileSync(f, `${t}${t ? '\n' : ''}## ${e.title}\n\n${e.text || ''}\n`);
+            const block = `## ${e.title}\n\n${e.text || ''}\n<!-- diary-when: ${e.when} -->\n`;
+            if (e.pos === 'top') {
+              t = block + (t ? '\n' + t.replace(/^\n+/, '') : '');
+            } else {
+              const ms = marks(t), at = ms.find(m => Date.parse(e.when) < m.ts);
+              if (at) {
+                const prev = ms[ms.indexOf(at) - 1];
+                const head = prev ? t.slice(0, prev.end) : '';
+                const rest = prev ? t.slice(prev.end) : t;
+                t = head + (prev ? '\n' : '') + block + '\n' + rest.replace(/^\n+/, '');
+              } else {
+                if (t && !t.endsWith('\n')) t += '\n';
+                t += (t ? '\n' : '') + block;
+              }
+            }
+            fs.writeFileSync(f, t);
             git(['add', f]);
             git(['commit', '-m', `${e.title}\n\ndiary-id: ${e.id}`], {
               GIT_AUTHOR_NAME: q.name, GIT_AUTHOR_EMAIL: q.email, GIT_COMMITTER_NAME: q.name, GIT_COMMITTER_EMAIL: q.email,
